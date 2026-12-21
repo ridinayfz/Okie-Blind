@@ -14,7 +14,7 @@ a{color:var(--teal)}.box{background:var(--card);border-left:4px solid var(--teal
 <h1>Okie Blind</h1>
 <select id="spot" aria-label="Hunting area"></select>
 <h2>Tomorrow at dawn</h2><div class="box" id="wx"></div>
-<h2>Lake level (Army Corps)</h2><div class="box" id="lake"></div>
+<h2>Water level</h2><div class="box" id="lake"></div>
 <h2>Water nearby</h2><div id="water"></div>
 <h2>Ducks on eBird (14 days, 25 km)</h2><div class="box" id="ebird"></div>
 <h2>BirdCast</h2>
@@ -25,7 +25,7 @@ a{color:var(--teal)}.box{background:var(--card);border-left:4px solid var(--teal
 <button id="save">Save hunt</button><div id="log"></div>
 <p>Check ODWC for seasons, area rules and closures.</p>
 </main><script>
-const S=[["Hackberry Flat WMA",34.27,-98.96],["Waurika WMA",34.28,-98.06],["Fort Cobb WMA",35.2,-98.47],["Canton WMA",36.13,-98.63],["Salt Plains NWR",36.73,-98.2],["Kaw WMA",36.75,-96.85],["Copan WMA",36.93,-95.93],["Oologah WMA",36.6,-95.57],["Fort Gibson WMA",36.0,-95.3],["Deep Fork WMA",35.62,-96.0],["Eufaula WMA",35.3,-95.6],["Keystone WMA",36.2,-96.35]];
+const S=[["Hackberry Flat WMA",34.27,-98.96],["Waurika WMA",34.28,-98.06],["Fort Cobb WMA",35.2,-98.47],["Canton WMA",36.13,-98.63],["Salt Plains NWR",36.73,-98.2],["Kaw WMA",36.75,-96.85],["Copan WMA",36.93,-95.93],["Oologah WMA",36.6,-95.57],["Fort Gibson WMA",36.0,-95.3],["Deep Fork WMA",35.62,-96.0],["Eufaula WMA: Deep Fork",35.37,-95.87],["Eufaula WMA: North Canadian",35.27,-95.83],["Eufaula WMA: South Canadian",35.17,-95.66],["Eufaula WMA: Duchess Creek",35.3,-95.72],["Eufaula WMA: Mill Creek",35.22,-95.76],["Eufaula WMA: Gaines Creek",35.03,-95.55],["Keystone WMA",36.2,-96.35],["McClellan-Kerr WMA: Chouteau",35.89,-95.38],["McClellan-Kerr WMA: Billy Creek",35.93,-95.42],["McClellan-Kerr WMA: Webbers Falls",35.66,-95.18],["McClellan-Kerr WMA: Robert S. Kerr",35.48,-95.07],["Tenkiller WMA",35.72,-94.97],["Heyburn WMA",35.95,-96.34],["Sooner Lake",36.45,-97.04],["Sequoyah NWR",35.47,-94.98]];
 const $=i=>document.getElementById(i);
 const add=(p,tag,text)=>{const e=document.createElement(tag);e.textContent=text;p.append(e);return e;};
 const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json();};
@@ -42,6 +42,7 @@ return new Date(Date.UTC(y,m-1,d,0,Math.round(min))).toLocaleTimeString("en-US",
 async function weather(i){
 const [,lat,lon]=S[i],box=$("wx");box.textContent="";
 add(box,"p",`${tomorrow()}: shooting light about ${light(lat,lon,true)} to ${light(lat,lon,false)} (estimate)`).id="legal";
+if(/^(Canton|Hackberry|McClellan)/.test(S[i][0]))add(box,"p","Refuge portion (WRP) is closed to all access Oct 15 – Jan 31. Check the area map.").style.color="var(--blaze)";
 const wait=add(box,"p","Loading forecast…");
 try{const pt=await get(`https://api.weather.gov/points/${lat},${lon}`);
 const f=await get(pt.properties.forecastHourly);
@@ -53,9 +54,18 @@ let n=50+(v>=10&&v<=20?20:v>20?10:v<5?-10:0)+(dir[0]==="N"?20:dir[0]==="S"?-10:0
 wait.remove();add(box,"div",Math.max(0,Math.min(100,n))).id="score";
 add(box,"p",`Wind ${dir} ${p.windSpeed}, ${p.temperature}°F, rain ${rain}%, ${p.shortForecast}`);
 }catch(e){wait.textContent="Forecast didn’t load. Pick the area again to retry.";}}
-const LAKES={"Waurika WMA":"WAUR","Fort Cobb WMA":"FCOB","Canton WMA":"CANT","Salt Plains NWR":"GSAL","Kaw WMA":"KAWL","Copan WMA":"COPA","Oologah WMA":"OOLO","Fort Gibson WMA":"FGIB","Eufaula WMA":"EUFA","Keystone WMA":"KEYS"};
+const LAKES={"Waurika WMA":["WAUR",951.4],"Fort Cobb WMA":["FCOB",1342],"Canton WMA":["CANT",1615.4],"Salt Plains NWR":["GSAL",1125],"Kaw WMA":["KAWL",1010],"Copan WMA":["COPA",710],"Oologah WMA":["OOLO",638],"Fort Gibson WMA":["FGIB",554],"Eufaula WMA":["EUFA",585],"Keystone WMA":["KEYS",723],"McClellan-Kerr WMA: Webbers Falls":["WEBB",487],"McClellan-Kerr WMA: Robert S. Kerr":["ROBE",458],"Sequoyah NWR":["ROBE",458],"McClellan-Kerr WMA: Billy Creek":["CHOU",511],"Tenkiller WMA":["TENK",632],"Heyburn WMA":["HEYB",761.5]};
 async function lake(i){
-const id=LAKES[S[i][0]],box=$("lake");
+const [id,normal]=LAKES[S[i][0]]||LAKES[S[i][0].split(":")[0]]||[],box=$("lake");
+const name=S[i][0];
+if(name==="Hackberry Flat WMA"){box.textContent="Unit water is reported as a percentage by ODWC. ";add(box,"a","Open the waterfowl reports").href="https://www.wildlifedepartment.com/hunting/resources/waterfowl/reports";return;}
+if(name==="Deep Fork WMA"){box.textContent="Loading NOAA gauge…";
+try{const g=await get("https://api.water.noaa.gov/nwps/v1/gauges/bgso2");if($("spot").value!=i)return;
+const o=g.status.observed;if(!(o.primary>-900))throw Error("no reading");box.textContent="";
+add(box,"a","Deep Fork near Beggs (NOAA)").href="https://water.noaa.gov/gauges/bgso2";
+add(box,"p",`Stage ${o.primary} ${o.primaryUnit}, read ${new Date(o.validTime).toLocaleString()}`);
+}catch(e){if($("spot").value==i)box.textContent=`NOAA gauge didn’t load (${e.message}).`;}return;}
+if(name==="Sooner Lake"){box.textContent="OG&E doesn’t publish this lake’s level. Satellite water acreage isn’t added yet.";return;}
 if(!id){box.textContent="No Corps lake is matched to this area.";return;}
 box.textContent="Loading lake level…";
 const q=new URLSearchParams({name:`${id}.Elev.Inst.1Hour.0.Ccp-Rev`,office:"SWT",unit:"EN",begin:new Date(Date.now()-8*864e5).toISOString(),"page-size":500});
@@ -64,11 +74,15 @@ if($("spot").value!=i)return;
 const v=(j.values||[]).filter(x=>x[1]!=null);if(!v.length)throw Error("no data");
 const [t,now]=v[v.length-1];box.textContent="";
 add(box,"p",`${id}: ${now.toFixed(2)} ${j.units}, read ${new Date(t).toLocaleString()}`);
+const diff=(now-normal).toFixed(2);
+add(box,"p",+diff?`${Math.abs(diff)} ft ${diff>0?"above":"below"} normal pool (${normal} ft)`:`At normal pool (${normal} ft)`).style.fontWeight="bold";
+add(box,"small","Normal pool from the Corps report of Aug 2023. Some lakes change their target by season.");
 [["24 hours",1],["7 days",7]].forEach(([label,days])=>{const old=v.filter(x=>x[0]<=t-days*864e5).pop();if(!old)return;
 const c=(now-old[1]).toFixed(2);add(box,"p",+c?`${c>0?"Up":"Down"} ${Math.abs(c)} ${j.units} in ${label}`:`No change in ${label}`);});
 }catch(e){if($("spot").value==i)box.textContent=`Lake level for ${id} didn’t load (${e.message}).`;}}
 async function water(i){
-const [,lat,lon]=S[i],box=$("water");box.textContent="Loading gauges…";
+const [name,lat,lon]=S[i],box=$("water");
+const only=name==="Hackberry Flat WMA"||name==="Deep Fork WMA";box.hidden=box.previousElementSibling.hidden=only;if(only)return;box.textContent="Loading gauges…";
 const bb=[lon-.25,lat-.2,lon+.25,lat+.2].map(x=>x.toFixed(2)).join(",");
 const api="https://api.waterdata.usgs.gov/ogcapi/v0/collections/";
 try{const sets=await Promise.all(["00065","00062"].map(c=>get(`${api}latest-continuous/items?f=json&bbox=${bb}&parameter_code=${c}&limit=10`)));
@@ -83,7 +97,7 @@ add(d,"p",`${p.parameter_code==="00062"?"Lake elevation":"Gauge height"}: ${p.va
 const [owner]=location.hostname.split("."),repo=location.pathname.split("/")[1];
 const feed=get(`https://raw.githubusercontent.com/${owner}/${repo}/main/data.json?t=${Date.now()}`).catch(()=>null);
 async function birds(i){const data=await feed;if($("spot").value!=i)return;const box=$("ebird");box.textContent="";
-const d=data&&data.spots[S[i][0]];if(!d){add(box,"p","No eBird data yet. Run the workflow in GitHub.");return;}
+const d=data&&data.spots[S[i][0]];if(!d){add(box,"p","No eBird data for this area yet.");return;}
 add(box,"p",`Updated ${new Date(data.updated).toLocaleString()}`);
 if(!d.ducks.length)add(box,"p","No duck reports nearby.");
 d.ducks.forEach(o=>add(box,"p",`${o.n??"Present"} ${o.species}, ${o.where}, ${o.date}`));
