@@ -14,6 +14,7 @@ a{color:var(--teal)}.box{background:var(--card);border-left:4px solid var(--teal
 <h1>Okie Blind</h1>
 <select id="spot" aria-label="Hunting area"></select>
 <h2>Tomorrow at dawn</h2><div class="box" id="wx"></div>
+<h2>Lake level (Army Corps)</h2><div class="box" id="lake"></div>
 <h2>Water nearby</h2><div id="water"></div>
 <h2>Ducks on eBird (14 days, 25 km)</h2><div class="box" id="ebird"></div>
 <h2>BirdCast</h2>
@@ -52,6 +53,20 @@ let n=50+(v>=10&&v<=20?20:v>20?10:v<5?-10:0)+(dir[0]==="N"?20:dir[0]==="S"?-10:0
 wait.remove();add(box,"div",Math.max(0,Math.min(100,n))).id="score";
 add(box,"p",`Wind ${dir} ${p.windSpeed}, ${p.temperature}°F, rain ${rain}%, ${p.shortForecast}`);
 }catch(e){wait.textContent="Forecast didn’t load. Pick the area again to retry.";}}
+const LAKES={"Waurika WMA":"WAUR","Fort Cobb WMA":"FCOB","Canton WMA":"CANT","Salt Plains NWR":"GSAL","Kaw WMA":"KAWL","Copan WMA":"COPA","Oologah WMA":"OOLO","Fort Gibson WMA":"FGIB","Eufaula WMA":"EUFA","Keystone WMA":"KEYS"};
+async function lake(i){
+const id=LAKES[S[i][0]],box=$("lake");
+if(!id){box.textContent="No Corps lake is matched to this area.";return;}
+box.textContent="Loading lake level…";
+const q=new URLSearchParams({name:`${id}.Elev.Inst.1Hour.0.Ccp-Rev`,office:"SWT",unit:"EN",begin:new Date(Date.now()-8*864e5).toISOString(),"page-size":500});
+try{const j=await get(`https://cwms-data.usace.army.mil/cwms-data/timeseries?${q}`);
+if($("spot").value!=i)return;
+const v=(j.values||[]).filter(x=>x[1]!=null);if(!v.length)throw Error("no data");
+const [t,now]=v[v.length-1];box.textContent="";
+add(box,"p",`${id}: ${now.toFixed(2)} ${j.units}, read ${new Date(t).toLocaleString()}`);
+[["24 hours",1],["7 days",7]].forEach(([label,days])=>{const old=v.filter(x=>x[0]<=t-days*864e5).pop();if(!old)return;
+const c=(now-old[1]).toFixed(2);add(box,"p",+c?`${c>0?"Up":"Down"} ${Math.abs(c)} ${j.units} in ${label}`:`No change in ${label}`);});
+}catch(e){if($("spot").value==i)box.textContent=`Lake level for ${id} didn’t load (${e.message}).`;}}
 async function water(i){
 const [,lat,lon]=S[i],box=$("water");box.textContent="Loading gauges…";
 const bb=[lon-.25,lat-.2,lon+.25,lat+.2].map(x=>x.toFixed(2)).join(",");
@@ -74,7 +89,7 @@ if(!d.ducks.length)add(box,"p","No duck reports nearby.");
 d.ducks.forEach(o=>add(box,"p",`${o.n??"Present"} ${o.species}, ${o.where}, ${o.date}`));
 const sun=d.sun[tomorrow()];if(sun){const t=(hm,less)=>{const [h,m]=hm.split(":").map(Number),x=h*60+m-less;return `${(Math.floor(x/60)+11)%12+1}:${String(x%60).padStart(2,"0")} ${x<720?"AM":"PM"}`;};
 const e=$("legal");if(e)e.textContent=`${tomorrow()}: shooting light ${t(sun[0],30)} to ${t(sun[1],0)} (USNO sunrise table)`;}}
-$("spot").onchange=()=>{const i=$("spot").value;weather(i);water(i);birds(i);};$("spot").onchange();
+$("spot").onchange=()=>{const i=$("spot").value;weather(i);lake(i);water(i);birds(i);};$("spot").onchange();
 let hunts=[];try{hunts=JSON.parse(localStorage.getItem("hunts"))||[];}catch(e){}
 function draw(){$("log").textContent="";hunts.forEach(h=>add($("log"),"div",`${h.date}, ${h.spot}: ${h.birds} ducks. ${h.note}`).className="box");}
 $("save").onclick=()=>{hunts.unshift({date:new Date().toLocaleDateString("en-US"),spot:S[$("spot").value][0],birds:$("birds").value||0,note:$("note").value});
