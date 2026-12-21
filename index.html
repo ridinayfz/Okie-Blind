@@ -15,8 +15,8 @@ a{color:var(--teal)}.box{background:var(--card);border-left:4px solid var(--teal
 <select id="spot" aria-label="Hunting area"></select>
 <h2>Tomorrow at dawn</h2><div class="box" id="wx"></div>
 <h2>Water nearby</h2><div id="water"></div>
+<h2>Ducks on eBird (14 days, 25 km)</h2><div class="box" id="ebird"></div>
 <h2>BirdCast</h2>
-<iframe src="https://dashboard.birdcast.org/live-maps?embed=true" title="BirdCast live migration map" loading="lazy"></iframe>
 <p><a href="https://birdcast.org/migration-tools/live-migration-maps/">Open on BirdCast</a> · <a href="https://ebird.org/region/US-OK">eBird Oklahoma</a></p>
 <h2>Hunt log</h2>
 <input id="birds" type="number" min="0" placeholder="Ducks bagged">
@@ -40,7 +40,7 @@ const min=720-4*(lon+(rise?ha:-ha))-eq-(rise?30:0);
 return new Date(Date.UTC(y,m-1,d,0,Math.round(min))).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});}
 async function weather(i){
 const [,lat,lon]=S[i],box=$("wx");box.textContent="";
-add(box,"p",`${tomorrow()}: shooting light ${light(lat,lon,true)} to ${light(lat,lon,false)}`);
+add(box,"p",`${tomorrow()}: shooting light about ${light(lat,lon,true)} to ${light(lat,lon,false)} (estimate)`).id="legal";
 const wait=add(box,"p","Loading forecast…");
 try{const pt=await get(`https://api.weather.gov/points/${lat},${lon}`);
 const f=await get(pt.properties.forecastHourly);
@@ -65,7 +65,16 @@ rows.forEach((p,k)=>{const d=add(box,"div","");d.className="box";
 add(d,"a",names[k]).href=`https://waterdata.usgs.gov/monitoring-location/${p.monitoring_location_id}/`;
 add(d,"p",`${p.parameter_code==="00062"?"Lake elevation":"Gauge height"}: ${p.value} ${p.unit_of_measure}, ${new Date(p.time).toLocaleString()}`);});
 }catch(e){box.textContent="Water data didn’t load. Try again later.";}}
-$("spot").onchange=()=>{const i=$("spot").value;weather(i);water(i);};$("spot").onchange();
+const [owner]=location.hostname.split("."),repo=location.pathname.split("/")[1];
+const feed=get(`https://raw.githubusercontent.com/${owner}/${repo}/main/data.json?t=${Date.now()}`).catch(()=>null);
+async function birds(i){const data=await feed;if($("spot").value!=i)return;const box=$("ebird");box.textContent="";
+const d=data&&data.spots[S[i][0]];if(!d){add(box,"p","No eBird data yet. Run the workflow in GitHub.");return;}
+add(box,"p",`Updated ${new Date(data.updated).toLocaleString()}`);
+if(!d.ducks.length)add(box,"p","No duck reports nearby.");
+d.ducks.forEach(o=>add(box,"p",`${o.n??"Present"} ${o.species}, ${o.where}, ${o.date}`));
+const sun=d.sun[tomorrow()];if(sun){const t=(hm,less)=>{const [h,m]=hm.split(":").map(Number),x=h*60+m-less;return `${(Math.floor(x/60)+11)%12+1}:${String(x%60).padStart(2,"0")} ${x<720?"AM":"PM"}`;};
+const e=$("legal");if(e)e.textContent=`${tomorrow()}: shooting light ${t(sun[0],30)} to ${t(sun[1],0)} (USNO sunrise table)`;}}
+$("spot").onchange=()=>{const i=$("spot").value;weather(i);water(i);birds(i);};$("spot").onchange();
 let hunts=[];try{hunts=JSON.parse(localStorage.getItem("hunts"))||[];}catch(e){}
 function draw(){$("log").textContent="";hunts.forEach(h=>add($("log"),"div",`${h.date}, ${h.spot}: ${h.birds} ducks. ${h.note}`).className="box");}
 $("save").onclick=()=>{hunts.unshift({date:new Date().toLocaleDateString("en-US"),spot:S[$("spot").value][0],birds:$("birds").value||0,note:$("note").value});
