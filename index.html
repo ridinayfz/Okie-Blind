@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="Okie Blind">
+<title>Okie Blind</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e6e9e1,#121c19);--card:light-dark(#f8f9f4,#1b2925);--teal:light-dark(#0f5f5a,#62bfb2);--blaze:light-dark(#b8480f,#f08a4b)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}h1,h2{font-family:Georgia,serif;margin:18px 0 6px}
+select,input,button,textarea{font:inherit;background:var(--card);border:1px solid var(--teal);border-radius:8px;padding:11px;width:100%;margin-top:8px}
+a{color:var(--teal)}.box{background:var(--card);border-left:4px solid var(--teal);padding:12px;margin-top:8px}
+#score{font:700 4rem/1 Georgia,serif;color:var(--blaze)}iframe{width:100%;height:440px;border:0}
+</style></head><body><main>
+<h1>Okie Blind</h1>
+<select id="spot" aria-label="Hunting area"></select>
+<h2>Tomorrow at dawn</h2><div class="box" id="wx"></div>
+<h2>Water nearby</h2><div id="water"></div>
+<h2>BirdCast</h2>
+<iframe src="https://dashboard.birdcast.org/live-maps?embed=true" title="BirdCast live migration map" loading="lazy"></iframe>
+<p><a href="https://birdcast.org/migration-tools/live-migration-maps/">Open on BirdCast</a> · <a href="https://ebird.org/region/US-OK">eBird Oklahoma</a></p>
+<h2>Hunt log</h2>
+<input id="birds" type="number" min="0" placeholder="Ducks bagged">
+<textarea id="note" rows="2" placeholder="Species, wind, setup"></textarea>
+<button id="save">Save hunt</button><div id="log"></div>
+<p>Check ODWC for seasons, area rules and closures.</p>
+</main><script>
+const S=[["Hackberry Flat WMA",34.27,-98.96],["Waurika WMA",34.28,-98.06],["Fort Cobb WMA",35.2,-98.47],["Canton WMA",36.13,-98.63],["Salt Plains NWR",36.73,-98.2],["Kaw WMA",36.75,-96.85],["Copan WMA",36.93,-95.93],["Oologah WMA",36.6,-95.57],["Fort Gibson WMA",36.0,-95.3],["Deep Fork WMA",35.62,-96.0],["Eufaula WMA",35.3,-95.6],["Keystone WMA",36.2,-96.35]];
+const $=i=>document.getElementById(i);
+const add=(p,tag,text)=>{const e=document.createElement(tag);e.textContent=text;p.append(e);return e;};
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(r.status);return r.json();};
+S.forEach((s,i)=>$("spot").add(new Option(s[0],i)));
+const tomorrow=()=>new Date(Date.now()+864e5).toLocaleDateString("en-CA",{timeZone:"America/Chicago"});
+function light(lat,lon,rise){
+const [y,m,d]=tomorrow().split("-").map(Number);
+const n=(Date.UTC(y,m-1,d)-Date.UTC(y,0,0))/864e5,g=2*Math.PI/365*(n-1),r=Math.PI/180;
+const eq=229.18*(.000075+.001868*Math.cos(g)-.032077*Math.sin(g)-.014615*Math.cos(2*g)-.040849*Math.sin(2*g));
+const dec=.006918-.399912*Math.cos(g)+.070257*Math.sin(g)-.006758*Math.cos(2*g)+.000907*Math.sin(2*g);
+const ha=Math.acos(Math.cos(90.833*r)/(Math.cos(lat*r)*Math.cos(dec))-Math.tan(lat*r)*Math.tan(dec))/r;
+const min=720-4*(lon+(rise?ha:-ha))-eq-(rise?30:0);
+return new Date(Date.UTC(y,m-1,d,0,Math.round(min))).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"});}
+async function weather(i){
+const [,lat,lon]=S[i],box=$("wx");box.textContent="";
+add(box,"p",`${tomorrow()}: shooting light ${light(lat,lon,true)} to ${light(lat,lon,false)}`);
+const wait=add(box,"p","Loading forecast…");
+try{const pt=await get(`https://api.weather.gov/points/${lat},${lon}`);
+const f=await get(pt.properties.forecastHourly);
+if($("spot").value!=i)return;
+const hrs=f.properties.periods.filter(p=>["06","07","08"].some(h=>p.startTime.startsWith(tomorrow()+"T"+h)));
+const p=hrs[1]||hrs[0];if(!p)throw Error("no hours");
+const v=parseInt(p.windSpeed),dir=p.windDirection,rain=p.probabilityOfPrecipitation.value||0;
+let n=50+(v>=10&&v<=20?20:v>20?10:v<5?-10:0)+(dir[0]==="N"?20:dir[0]==="S"?-10:0)+(rain>=20&&rain<60?10:0);
+wait.remove();add(box,"div",Math.max(0,Math.min(100,n))).id="score";
+add(box,"p",`Wind ${dir} ${p.windSpeed}, ${p.temperature}°F, rain ${rain}%, ${p.shortForecast}`);
+}catch(e){wait.textContent="Forecast didn’t load. Pick the area again to retry.";}}
+async function water(i){
+const [,lat,lon]=S[i],box=$("water");box.textContent="Loading gauges…";
+const bb=[lon-.25,lat-.2,lon+.25,lat+.2].map(x=>x.toFixed(2)).join(",");
+const api="https://api.waterdata.usgs.gov/ogcapi/v0/collections/";
+try{const sets=await Promise.all(["00065","00062"].map(c=>get(`${api}latest-continuous/items?f=json&bbox=${bb}&parameter_code=${c}&limit=10`)));
+const rows=sets.flatMap(s=>s.features).map(f=>f.properties).filter(p=>Date.now()-Date.parse(p.time)<6048e5).slice(0,5);
+const names=await Promise.all(rows.map(p=>get(`${api}monitoring-locations/items/${p.monitoring_location_id}?f=json`).then(j=>j.properties.monitoring_location_name).catch(()=>p.monitoring_location_id)));
+if($("spot").value!=i)return;
+box.textContent=rows.length?"":"No recent USGS gauge readings near this area.";
+rows.forEach((p,k)=>{const d=add(box,"div","");d.className="box";
+add(d,"a",names[k]).href=`https://waterdata.usgs.gov/monitoring-location/${p.monitoring_location_id}/`;
+add(d,"p",`${p.parameter_code==="00062"?"Lake elevation":"Gauge height"}: ${p.value} ${p.unit_of_measure}, ${new Date(p.time).toLocaleString()}`);});
+}catch(e){box.textContent="Water data didn’t load. Try again later.";}}
+$("spot").onchange=()=>{const i=$("spot").value;weather(i);water(i);};$("spot").onchange();
+let hunts=[];try{hunts=JSON.parse(localStorage.getItem("hunts"))||[];}catch(e){}
+function draw(){$("log").textContent="";hunts.forEach(h=>add($("log"),"div",`${h.date}, ${h.spot}: ${h.birds} ducks. ${h.note}`).className="box");}
+$("save").onclick=()=>{hunts.unshift({date:new Date().toLocaleDateString("en-US"),spot:S[$("spot").value][0],birds:$("birds").value||0,note:$("note").value});
+try{localStorage.setItem("hunts",JSON.stringify(hunts));}catch(e){alert("This browser blocked saving.");}
+$("birds").value=$("note").value="";draw();};draw();
+</script></body></html>
