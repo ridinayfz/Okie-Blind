@@ -1,0 +1,47 @@
+name: update data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch eBird and sunrise data
+        env:
+          EBIRD_KEY: ${{ secrets.EBIRD_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json,os,datetime as dt,urllib.request as u
+          from zoneinfo import ZoneInfo
+          def get(url,h={}):
+              return json.load(u.urlopen(u.Request(url,headers=h),timeout=30))
+          words=["Mallard","Teal","Pintail","Gadwall","Wigeon","Shoveler","Wood Duck","Redhead","Canvasback","Scaup","Ring-necked Duck","Bufflehead","Goldeneye","Ruddy Duck"]
+          today=dt.datetime.now(ZoneInfo("America/Chicago")).date()
+          out={"updated":dt.datetime.now(dt.timezone.utc).isoformat(),"spots":{}}
+          for name,lat,lon in [["Hackberry Flat WMA",34.27,-98.96],["Waurika WMA",34.28,-98.06],["Fort Cobb WMA",35.2,-98.47],["Canton WMA",36.13,-98.63],["Salt Plains NWR",36.73,-98.2],["Kaw WMA",36.75,-96.85],["Copan WMA",36.93,-95.93],["Oologah WMA",36.6,-95.57],["Fort Gibson WMA",36.0,-95.3],["Deep Fork WMA",35.62,-96.0],["Eufaula WMA",35.3,-95.6],["Keystone WMA",36.2,-96.35]]:
+              obs=get(f"https://api.ebird.org/v2/data/obs/geo/recent?lat={lat}&lng={lon}&dist=25&back=14",{"X-eBirdApiToken":os.environ["EBIRD_KEY"]})
+              ducks=[{"species":o["comName"],"n":o.get("howMany"),"where":o["locName"],"date":o["obsDt"]} for o in obs if any(w in o["comName"] for w in words)]
+              ducks.sort(key=lambda d:d["n"] or 0,reverse=True)
+              sun={}
+              for k in (0,1,2):
+                  day=today+dt.timedelta(days=k)
+                  try:
+                      r=get(f"https://aa.usno.navy.mil/api/rstt/oneday?date={day}&coords={lat},{lon}&tz=-6&dst=true")
+                      t={x["phen"]:x["time"][:5] for x in r["properties"]["data"]["sundata"]}
+                      sun[str(day)]=[t["Rise"],t["Set"]]
+                  except Exception as e:
+                      print("sun",name,e)
+              out["spots"][name]={"ducks":ducks,"sun":sun}
+          json.dump(out,open("data.json","w"))
+          PY
+      - name: Save
+        run: |
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add data.json
+          git commit -m "data" || exit 0
+          git push
